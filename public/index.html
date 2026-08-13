@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CRM Multi-Tenant WA</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config={darkMode:'class',theme:{extend:{colors:{primary:'#e94560',dark:'#0f0f1a',darker:'#1a1a2e',card:'#16213e',success:'#00b894',warning:'#fdcb6e',danger:'#d63031',info:'#0984e3'}}}}</script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <style>
+    [x-cloak]{display:none!important}
+    .status-dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+    .status-connected{background:#00b894;box-shadow:0 0 8px #00b894}
+    .status-disconnected{background:#d63031}
+    .status-waiting{background:#fdcb6e;animation:pulse 1.5s infinite}
+    @keyframes pulse{0%,100%{opacity:1}50%{opacity:0.3}}
+    .log-viewer{font-family:'Courier New',monospace;background:#000;color:#0f0;font-size:11px;line-height:1.6}
+    .log-entry{padding:3px 8px;border-bottom:1px solid #111}
+    .log-success{color:#00b894}.log-error{color:#ff6b6b}.log-info{color:#74b9ff}
+  </style>
+</head>
+<body class="bg-dark text-gray-200 min-h-screen" x-data="app()" x-init="init()">
+
+  <!-- LOGIN -->
+  <div x-show="!isLoggedIn" x-cloak class="flex items-center justify-center min-h-screen p-4">
+    <div class="bg-darker p-8 rounded-2xl w-full max-w-md border border-gray-700 shadow-2xl">
+      <div class="text-center mb-6">
+        <div class="w-16 h-16 bg-primary rounded-2xl flex items-center justify-center mx-auto mb-3"><i class="fab fa-whatsapp text-3xl text-white"></i></div>
+        <h1 class="text-2xl font-bold text-primary">CRM Multi-Tenant WA</h1>
+        <p class="text-gray-400 text-sm">Setiap user punya WhatsApp sendiri</p>
+      </div>
+      <input type="text" x-model="loginUser" placeholder="Username" class="w-full px-4 py-3 bg-card border border-gray-600 rounded-xl text-white mb-3 focus:border-primary focus:outline-none">
+      <input type="password" x-model="loginPass" @keyup.enter="doLogin()" placeholder="Password" class="w-full px-4 py-3 bg-card border border-gray-600 rounded-xl text-white mb-4 focus:border-primary focus:outline-none">
+      <button @click="doLogin()" class="w-full py-3 bg-primary hover:bg-red-500 text-white font-semibold rounded-xl transition">🚀 Masuk</button>
+      <p x-show="loginErr" x-text="loginErr" class="text-danger text-center mt-4 text-sm"></p>
+    </div>
+  </div>
+
+  <!-- APP -->
+  <div x-show="isLoggedIn" x-cloak class="flex h-screen overflow-hidden">
+    
+    <!-- SIDEBAR -->
+    <aside :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full'" class="fixed lg:static lg:translate-x-0 z-50 w-64 h-full bg-darker border-r border-gray-700 flex flex-col transition-transform duration-300">
+      <div class="p-5 border-b border-gray-700">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 bg-primary rounded-xl flex items-center justify-center"><i class="fas fa-user text-white"></i></div>
+          <div>
+            <p class="font-bold" x-text="user?.username"></p>
+            <p class="text-xs" :class="user?.planActive || user?.role==='admin' ? 'text-success' : 'text-danger'" x-text="user?.role==='admin' ? '✅ Admin' : (user?.planActive ? '✅ Active' : '❌ Inactive')"></p>
+          </div>
+        </div>
+      </div>
+      <nav class="flex-1 py-3 overflow-y-auto">
+        <a @click="navigate('dashboard')" :class="page==='dashboard'?'bg-primary text-white':''" class="flex items-center gap-3 px-4 py-3 mx-2 rounded-xl cursor-pointer text-sm hover:bg-card transition"><i class="fas fa-chart-pie"></i> Dashboard</a>
+        <a @click="navigate('nasabah')" :class="page==='nasabah'?'bg-primary text-white':''" class="flex items-center gap-3 px-4 py-3 mx-2 rounded-xl cursor-pointer text-sm hover:bg-card transition"><i class="fas fa-users"></i> Nasabah</a>
+        <a @click="navigate('import')" :class="page==='import'?'bg-primary text-white':''" class="flex items-center gap-3 px-4 py-3 mx-2 rounded-xl cursor-pointer text-sm hover:bg-card transition"><i class="fas fa-upload"></i> Import</a>
+        <a @click="navigate('whatsapp')" :class="page==='whatsapp'?'bg-primary text-white':''" class="flex items-center gap-3 px-4 py-3 mx-2 rounded-xl cursor-pointer text-sm hover:bg-card transition"><i class="fab fa-whatsapp"></i> WhatsApp</a>
+        <a @click="navigate('settings')" :class="page==='settings'?'bg-primary text-white':''" class="flex items-center gap-3 px-4 py-3 mx-2 rounded-xl cursor-pointer text-sm hover:bg-card transition"><i class="fas fa-cog"></i> Pengaturan</a>
+        <template x-if="user?.role==='admin'">
+          <div>
+            <p class="px-4 py-1 mt-2 text-xs text-gray-500 uppercase font-bold">Admin</p>
+            <a @click="navigate('users')" :class="page==='users'?'bg-primary text-white':''" class="flex items-center gap-3 px-4 py-3 mx-2 rounded-xl cursor-pointer text-sm hover:bg-card transition"><i class="fas fa-user-plus"></i> Kelola User</a>
+          </div>
+        </template>
+      </nav>
+      <div class="p-4 border-t border-gray-700">
+        <div class="flex items-center gap-2 text-xs mb-3 px-2">
+          <span :class="waConnected?'status-connected':'status-disconnected'" class="status-dot"></span>
+          <span x-text="waConnected?'WA Connected':'WA Disconnected'"></span>
+        </div>
+        <button @click="doLogout()" class="w-full py-2 bg-danger/10 text-danger border border-danger/30 text-sm rounded-xl hover:bg-danger hover:text-white transition"><i class="fas fa-sign-out-alt mr-1"></i> Logout</button>
+      </div>
+    </aside>
+
+    <!-- MAIN -->
+    <div class="flex-1 flex flex-col overflow-hidden">
+      <header class="bg-darker/80 border-b border-gray-700 px-4 py-3 flex items-center gap-3">
+        <button @click="sidebarOpen=!sidebarOpen" class="lg:hidden text-2xl"><i class="fas fa-bars"></i></button>
+        <h1 class="font-bold text-primary">CRM Multi-Tenant WA</h1>
+        <div class="ml-auto flex items-center gap-2 text-xs">
+          <span :class="waConnected?'status-connected':'status-disconnected'" class="status-dot"></span>
+          <span x-text="waConnected?'Connected':'Disconnected'"></span>
+        </div>
+      </header>
+
+      <main class="flex-1 overflow-y-auto p-4 lg:p-6">
+        
+        <!-- DASHBOARD -->
+        <div x-show="page==='dashboard'">
+          <h2 class="text-xl font-bold mb-4">📊 Dashboard</h2>
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-darker p-4 rounded-xl border border-gray-700"><p class="text-xs text-gray-400">TOTAL</p><p class="text-3xl font-bold text-primary" x-text="stats.total"></p></div>
+            <div class="bg-darker p-4 rounded-xl border border-gray-700"><p class="text-xs text-gray-400">✅ SUDAH</p><p class="text-3xl font-bold text-success" x-text="stats.sudah"></p></div>
+            <div class="bg-darker p-4 rounded-xl border border-gray-700"><p class="text-xs text-gray-400">⚠️ BELUM</p><p class="text-3xl font-bold text-warning" x-text="stats.belum"></p></div>
+            <div class="bg-darker p-4 rounded-xl border border-gray-700"><p class="text-xs text-gray-400">📅 HARI INI</p><p class="text-3xl font-bold text-danger" x-text="stats.hariIni"></p></div>
+          </div>
+          <div x-show="logs.length" class="mt-4">
+            <h3 class="font-bold mb-2 text-sm">📋 Aktivitas</h3>
+            <div class="log-viewer rounded-xl p-3 max-h-40 overflow-y-auto">
+              <template x-for="(l,i) in logs.slice(0,15)" :key="i">
+                <div class="log-entry"><span class="text-gray-500" x-text="l.time"></span> <span :class="'log-'+l.type" x-text="l.message"></span></div>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <!-- NASABAH -->
+        <div x-show="page==='nasabah'">
+          <div class="flex flex-wrap gap-2 mb-4">
+            <input x-model="search" @input="loadNasabah()" placeholder="🔍 Cari..." class="px-3 py-2 bg-card border border-gray-600 rounded-lg text-sm w-48">
+            <select x-model="filter" @change="loadNasabah()" class="px-3 py-2 bg-card border border-gray-600 rounded-lg text-sm"><option value="all">Semua</option><option value="Belum">Belum</option><option value="Sudah">Sudah</option></select>
+            <button @click="showAddForm()" class="px-4 py-2 bg-primary text-white text-sm rounded-lg">+ Tambah</button>
+            <button @click="deleteAllNasabah()" class="px-4 py-2 bg-danger text-white text-sm rounded-lg">🗑 Hapus Semua</button>
+            <button @click="exportCSV()" class="px-4 py-2 bg-card border border-gray-600 text-sm rounded-lg">📥 Export</button>
+          </div>
+          
+          <div x-show="showForm" class="bg-darker p-4 rounded-xl border border-gray-700 mb-4">
+            <h3 class="font-bold mb-3" x-text="editId ? 'Edit' : 'Tambah Nasabah'"></h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input x-model="formData.nama" placeholder="Nama" class="px-3 py-2 bg-card border border-gray-600 rounded-lg text-sm">
+              <input x-model="formData.no_hp" placeholder="No HP" class="px-3 py-2 bg-card border border-gray-600 rounded-lg text-sm">
+              <input x-model="formData.no_kontrak" placeholder="Kontrak" class="px-3 py-2 bg-card border border-gray-600 rounded-lg text-sm">
+              <input type="date" x-model="formData.jatuh_tempo" class="px-3 py-2 bg-card border border-gray-600 rounded-lg text-sm">
+            </div>
+            <div class="flex gap-2 mt-3">
+              <button @click="saveNasabah()" class="px-4 py-2 bg-primary text-white text-sm rounded-lg">💾 Simpan</button>
+              <button @click="showForm=false" class="px-4 py-2 bg-card text-sm rounded-lg">Batal</button>
+            </div>
+          </div>
+          
+          <div class="bg-darker rounded-xl border border-gray-700 overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead><tr class="border-b border-gray-700 text-primary text-xs uppercase"><th class="p-3">Nama</th><th class="p-3">No HP</th><th class="p-3">Kontrak</th><th class="p-3">Jatuh Tempo</th><th class="p-3">Status</th><th class="p-3">Aksi</th></tr></thead>
+              <tbody>
+                <template x-for="n in nasabahList" :key="n.id">
+                  <tr class="border-b border-gray-700/50 hover:bg-card/30">
+                    <td class="p-3 font-medium" x-text="n.nama"></td>
+                    <td class="p-3" x-text="n.no_hp"></td>
+                    <td class="p-3"><code x-text="n.no_kontrak"></code></td>
+                    <td class="p-3" x-text="n.jatuh_tempo"></td>
+                    <td class="p-3"><span :class="n.status==='Sudah'?'bg-success':'bg-warning text-gray-800'" class="px-2 py-0.5 rounded-full text-xs font-bold" x-text="n.status"></span></td>
+                    <td class="p-3">
+                      <button @click="editNasabah(n.id)" class="px-2 py-1 bg-info text-white text-xs rounded">✏</button>
+                      <button @click="sendWA(n.id)" class="px-2 py-1 bg-success text-white text-xs rounded">💬</button>
+                      <button @click="deleteNasabah(n.id)" class="px-2 py-1 bg-danger text-white text-xs rounded">🗑</button>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- IMPORT -->
+        <div x-show="page==='import'">
+          <h2 class="text-xl font-bold mb-4">📥 Import</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div @click="$refs.pdfFile.click()" class="bg-darker p-8 rounded-xl border-2 border-dashed border-gray-600 hover:border-primary text-center cursor-pointer">
+              <p class="text-4xl mb-2">📄</p><p class="font-bold">Import PDF</p>
+              <input type="file" x-ref="pdfFile" accept=".pdf" @change="importPDF($event)" class="hidden">
+            </div>
+            <div @click="$refs.csvFile.click()" class="bg-darker p-8 rounded-xl border-2 border-dashed border-gray-600 hover:border-primary text-center cursor-pointer">
+              <p class="text-4xl mb-2">📊</p><p class="font-bold">Import CSV</p>
+              <input type="file" x-ref="csvFile" accept=".csv" @change="importCSV($event)" class="hidden">
+            </div>
+          </div>
+          <div x-show="importStatus" x-html="importStatus" class="mt-4"></div>
+          <div x-show="previewData.length" class="mt-4">
+            <h3 class="font-bold mb-2">Preview (<span x-text="previewData.length"></span>)</h3>
+            <div class="max-h-80 overflow-y-auto bg-darker rounded-xl border border-gray-700">
+              <table class="w-full text-xs">
+                <thead><tr class="text-primary"><th class="p-2">✓</th><th class="p-2">Nama</th><th class="p-2">HP</th><th class="p-2">Kontrak</th><th class="p-2">Tgl</th></tr></thead>
+                <tbody>
+                  <template x-for="(d,i) in previewData" :key="i">
+                    <tr class="border-b border-gray-700/50">
+                      <td class="p-1"><input type="checkbox" x-model="d._checked"></td>
+                      <td class="p-1"><input x-model="d.nama" class="bg-card border border-gray-600 rounded px-1 py-0.5 text-white w-24"></td>
+                      <td class="p-1"><input x-model="d.no_hp" class="bg-card border border-gray-600 rounded px-1 py-0.5 text-white w-24"></td>
+                      <td class="p-1"><input x-model="d.no_kontrak" class="bg-card border border-gray-600 rounded px-1 py-0.5 text-white w-20"></td>
+                      <td class="p-1"><input x-model="d.jatuh_tempo" class="bg-card border border-gray-600 rounded px-1 py-0.5 text-white w-20"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+            <button @click="confirmImport()" class="mt-3 px-6 py-2 bg-primary text-white rounded-lg font-semibold">✅ Import</button>
+          </div>
+        </div>
+
+        <!-- WHATSAPP -->
+        <div x-show="page==='whatsapp'">
+          <h2 class="text-xl font-bold mb-4">💬 WhatsApp Anda</h2>
+          <div class="text-center mb-4">
+            <div x-show="!qrImage" class="bg-darker p-12 rounded-xl border border-gray-700 inline-block">
+              <p class="text-5xl mb-2">📱</p>
+              <p class="text-gray-400">QR akan muncul di sini</p>
+              <p class="text-gray-500 text-xs mt-2">Klik Connect untuk scan QR nomor WhatsApp Anda</p>
+            </div>
+            <div x-show="qrImage" class="bg-white p-6 rounded-xl inline-block shadow-2xl">
+              <img :src="qrImage" class="max-w-[250px]" alt="QR">
+              <p class="mt-3 font-bold text-gray-800">Scan WhatsApp</p>
+            </div>
+          </div>
+          <div class="text-center">
+            <button @click="connectWA()" class="px-6 py-2 bg-primary text-white rounded-lg">🔄 Connect</button>
+            <button @click="logoutWA()" class="px-6 py-2 bg-danger text-white rounded-lg ml-2">🚪 Logout</button>
+          </div>
+        </div>
+
+        <!-- SETTINGS -->
+        <div x-show="page==='settings'">
+          <h2 class="text-xl font-bold mb-4">⚙️ Pengaturan</h2>
+          <div class="bg-darker p-5 rounded-xl border border-gray-700 mb-3">
+            <h3 class="font-bold">📋 Info</h3>
+            <p class="text-sm mt-2">Username: <strong x-text="user?.username"></strong></p>
+            <p class="text-sm">Plan: <strong x-text="user?.plan || 'None'"></strong></p>
+            <p class="text-sm">Status: <strong :class="user?.planActive?'text-success':'text-danger'" x-text="user?.planActive?'Active':'Inactive'"></strong></p>
+          </div>
+        </div>
+
+        <!-- USERS (ADMIN) -->
+        <div x-show="page==='users' && user?.role==='admin'">
+          <h2 class="text-xl font-bold mb-4">👥 Kelola User</h2>
+          <div class="bg-darker p-5 rounded-xl border border-gray-700 mb-4">
+            <h3 class="font-bold mb-3">➕ Tambah User</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input x-model="newUser.username" placeholder="Username" class="px-4 py-2.5 bg-card border border-gray-600 rounded-xl text-sm">
+              <input x-model="newUser.password" type="password" placeholder="Password" class="px-4 py-2.5 bg-card border border-gray-600 rounded-xl text-sm">
+              <select x-model="newUser.plan" class="px-4 py-2.5 bg-card border border-gray-600 rounded-xl text-sm"><option value="basic">Basic</option><option value="enterprise">Enterprise</option></select>
+            </div>
+            <button @click="addUser()" class="mt-4 px-6 py-2.5 bg-primary text-white rounded-xl font-semibold">➕ Tambah User</button>
+          </div>
+          <div class="bg-darker rounded-xl border border-gray-700 overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead><tr class="border-b border-gray-700 text-primary text-xs uppercase"><th class="p-4">ID</th><th class="p-4">Username</th><th class="p-4">Plan</th><th class="p-4">Status</th><th class="p-4">Aksi</th></tr></thead>
+              <tbody>
+                <template x-for="u in usersList" :key="u.id">
+                  <tr class="border-b border-gray-700/50">
+                    <td class="p-4" x-text="u.id"></td>
+                    <td class="p-4 font-medium" x-text="u.username"></td>
+                    <td class="p-4" x-text="u.plan"></td>
+                    <td class="p-4"><span :class="u.planActive?'bg-success':'bg-danger'" class="px-2 py-1 rounded-full text-xs font-bold text-white" x-text="u.planActive?'Active':'Inactive'"></span></td>
+                    <td class="p-4">
+                      <button @click="toggleUserPlan(u.id)" class="px-3 py-1.5 bg-warning text-gray-800 text-xs rounded-lg mr-1" x-text="u.planActive ? 'Nonaktifkan' : 'Aktifkan'"></button>
+                      <button @click="deleteUser(u.id)" class="px-3 py-1.5 bg-danger text-white text-xs rounded-lg" :disabled="u.id===1">Hapus</button>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function app(){
+      return{
+        isLoggedIn:false,token:localStorage.getItem('crm_token')||'',user:null,sidebarOpen:false,page:'dashboard',
+        loginUser:'',loginPass:'',loginErr:'',waConnected:false,qrImage:null,
+        stats:{total:0,sudah:0,belum:0,hariIni:0},nasabahList:[],search:'',filter:'all',
+        showForm:false,editId:null,formData:{nama:'',no_hp:'',no_kontrak:'',jatuh_tempo:''},
+        previewData:[],importStatus:'',tokenCode:'',tokenMsg:'',
+        usersList:[],newUser:{username:'',password:'',plan:'basic',planActive:false},
+        logs:[],ws:null,
+        async init(){if(this.token){try{const r=await this.api('/api/auth/me');if(r.success){this.user=r.user;this.isLoggedIn=true;this.initWS();this.loadStats();this.loadUsers();}}catch(e){}}},
+        async api(url,opt={}){opt.headers={...opt.headers,'Authorization':'Bearer '+this.token};if(opt.body&&typeof opt.body==='object'&&!(opt.body instanceof FormData)){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(opt.body);}const r=await fetch(url,opt);if(r.status===401){this.doLogout();throw new Error('Unauth');}return r.json();},
+        async doLogin(){try{const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:this.loginUser,password:this.loginPass})});const d=await r.json();if(d.success){this.token=d.token;this.user=d.user;localStorage.setItem('crm_token',d.token);this.isLoggedIn=true;this.initWS();this.loadStats();this.loadUsers();}else this.loginErr=d.message;}catch(e){this.loginErr='Server error';}},
+        doLogout(){localStorage.removeItem('crm_token');this.token='';this.user=null;this.isLoggedIn=false;if(this.ws)this.ws.close();},
+        navigate(page){this.page=page;this.sidebarOpen=false;if(page==='nasabah')this.loadNasabah();if(page==='dashboard')this.loadStats();if(page==='users')this.loadUsers();},
+        initWS(){const p=location.protocol==='https:'?'wss:':'ws:';this.ws=new WebSocket(p+'//'+location.host+'/ws');this.ws.onopen=()=>{this.ws.send(JSON.stringify({type:'register',userId:this.user?.id}));};this.ws.onmessage=(e)=>{const d=JSON.parse(e.data);if(d.type==='qr'){this.qrImage=d.qr;this.waConnected=false;}if(d.type==='qr_clear'){this.qrImage=null;}if(d.type==='wa_status'){this.waConnected=d.status==='connected';if(d.status==='connected'||d.status==='logged_out')this.qrImage=null;}if(d.type==='log'){this.logs.unshift(d.log);if(this.logs.length>50)this.logs.pop();}};this.ws.onclose=()=>setTimeout(()=>this.initWS(),3000);},
+        async loadStats(){try{const r=await this.api('/api/nasabah/stats');if(r.success)this.stats=r.data;}catch(e){}},
+        async loadNasabah(){try{const r=await this.api('/api/nasabah');if(r.success){let d=r.data;if(this.filter==='Belum')d=d.filter(n=>n.status==='Belum');if(this.filter==='Sudah')d=d.filter(n=>n.status==='Sudah');if(this.search){const s=this.search.toLowerCase();d=d.filter(n=>(n.nama||'').toLowerCase().includes(s)||(n.no_hp||'').includes(s));}this.nasabahList=d;}}catch(e){}},
+        async loadUsers(){if(this.user?.role!=='admin')return;try{const r=await this.api('/api/users');if(r.success)this.usersList=r.data;}catch(e){}},
+        async addUser(){if(!this.newUser.username||!this.newUser.password)return alert('Username dan password wajib!');try{const r=await this.api('/api/users',{method:'POST',body:this.newUser});if(r.success){this.newUser={username:'',password:'',plan:'basic',planActive:false};this.loadUsers();}}catch(e){alert('Gagal: '+e.message);}},
+        async toggleUserPlan(id){const u=this.usersList.find(x=>x.id===id);if(!u)return;await this.api('/api/users/'+id,{method:'PUT',body:{planActive:!u.planActive}});this.loadUsers();},
+        async deleteUser(id){if(id===1)return;if(confirm('Hapus user?')){await this.api('/api/users/'+id,{method:'DELETE'});this.loadUsers();}},
+        showAddForm(){this.editId=null;this.formData={nama:'',no_hp:'',no_kontrak:'',jatuh_tempo:''};this.showForm=true;},
+        editNasabah(id){const n=this.nasabahList.find(x=>x.id===id);if(!n)return;this.editId=id;this.formData={nama:n.nama||'',no_hp:n.no_hp||'',no_kontrak:n.no_kontrak||'',jatuh_tempo:n.jatuh_tempo||''};this.showForm=true;},
+        async saveNasabah(){if(!this.formData.nama)return alert('Nama wajib!');if(!this.formData.no_hp)return alert('No HP wajib!');const url=this.editId?'/api/nasabah/'+this.editId:'/api/nasabah';const method=this.editId?'PUT':'POST';try{const r=await this.api(url,{method,body:this.formData});if(r.success){this.showForm=false;this.loadNasabah();this.loadStats();}}catch(e){alert('Gagal: '+e.message);}},
+        async deleteNasabah(id){if(confirm('Hapus nasabah ini?')){await this.api('/api/nasabah/'+id,{method:'DELETE'});this.loadNasabah();this.loadStats();}},
+        async deleteAllNasabah(){if(!confirm('⚠️ PERINGATAN!\n\nHapus SEMUA nasabah Anda?\nData tidak bisa dikembalikan!'))return;if(!confirm('Ketik OK untuk konfirmasi final.'))return;const r=await this.api('/api/nasabah',{method:'DELETE'});alert(r.message);this.loadNasabah();this.loadStats();},
+        async sendWA(id){const tpl='Halo {nama}, kontrak {no_kontrak} jatuh tempo {jatuh_tempo}.';const r=await this.api('/api/send',{method:'POST',body:{nasabahId:id,template:tpl}});alert(r.message);this.loadNasabah();},
+        async importPDF(e){const f=e.target.files[0];if(!f)return;this.importStatus='<p class="text-info">Memproses PDF...</p>';const fd=new FormData();fd.append('file',f);try{const r=await this.api('/api/import/pdf',{method:'POST',body:fd,headers:{}});if(r.success){this.previewData=r.preview.data.map(d=>({...d,_checked:true}));this.importStatus='<p class="text-success">✅ '+r.preview.total+' data.</p>';}else this.importStatus='<p class="text-danger">❌ '+r.message+'</p>';}catch(err){this.importStatus='<p class="text-danger">❌ '+err.message+'</p>';}e.target.value='';},
+        async importCSV(e){const f=e.target.files[0];if(!f)return;this.importStatus='<p class="text-info">Memproses CSV...</p>';const fd=new FormData();fd.append('file',f);try{const r=await this.api('/api/import/csv',{method:'POST',body:fd,headers:{}});if(r.success){this.previewData=r.preview.data.map(d=>({...d,_checked:true}));this.importStatus='<p class="text-success">✅ '+r.preview.total+' data.</p>';}else this.importStatus='<p class="text-danger">❌ '+r.message+'</p>';}catch(err){this.importStatus='<p class="text-danger">❌ '+err.message+'</p>';}e.target.value='';},
+        async confirmImport(){const data=this.previewData.filter(d=>d._checked!==false);if(!data.length)return alert('Tidak ada data');try{const r=await this.api('/api/import/confirm',{method:'POST',body:{data}});alert(r.message);this.previewData=[];this.importStatus='';this.loadNasabah();this.loadStats();}catch(e){alert('Gagal: '+e.message);}},
+        async connectWA(){await this.api('/api/whatsapp/connect',{method:'POST'});},
+        async logoutWA(){if(confirm('Logout WhatsApp?')){await this.api('/api/whatsapp/logout',{method:'POST'});this.waConnected=false;this.qrImage=null;}},
+        exportCSV(){window.open('/api/export/csv','_blank');},
+      };
+    }
+  </script>
+</body>
+</html>

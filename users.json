@@ -1,0 +1,12 @@
+[
+  {
+    "id": 1,
+    "username": "admin",
+    "password": "$2b$10$ryXJl17ryiK9t1hJJB.OaeLPocES2eesy3FP9YQrogmeajrZ1I8ZG",
+    "role": "admin",
+    "plan": "enterprise",
+    "planActive": true,
+    "planExpiry": null,
+    "created_at": "2026-08-13T04:40:54.682Z"
+  }
+]

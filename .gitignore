@@ -1,0 +1,9 @@
+node_modules/
+baileys_auth/
+uploads/*
+!uploads/.gitkeep
+backups/
+*.tmp
+.env
+datanasabah.json
+logs/
